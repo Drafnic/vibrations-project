@@ -24,7 +24,8 @@ def summarize(run, half_length):
         visits[row["frame"].split("_", 1)[0]].append(row)
     header = ["visit", "hz", "phases", "shaft_deg", "shaft_residual_deg",
               "tip_mm", "interior_mm", "tip_gain", "tip_phase_deg",
-              "interior_gain", "interior_phase_deg"]
+              "interior_gain", "interior_phase_deg",
+              "tip_residual_mm", "interior_residual_mm"]
     with (run / "repeat-summary.csv").open("w", newline="") as stream:
         writer = csv.writer(stream)
         writer.writerow(header)
@@ -42,10 +43,10 @@ def summarize(run, half_length):
             if abs(a[0]) < 1e-10:
                 continue
             gain = a[1:]/(a[0]*np.pi/180)-half_length*1000*np.array([1, .75])
-            rms = np.sqrt(np.mean((design@fit[:, 0]-z[:, 0])**2))
-            writer.writerow([visit, rows[0]["hz"], len(rows), abs(a[0]), rms,
+            rms = np.sqrt(np.mean((design@fit-z)**2, axis=0))
+            writer.writerow([visit, rows[0]["hz"], len(rows), abs(a[0]), rms[0],
                              *abs(a[1:]), abs(gain[0]), np.angle(gain[0], deg=True),
-                             abs(gain[1]), np.angle(gain[1], deg=True)])
+                             abs(gain[1]), np.angle(gain[1], deg=True), *rms[1:]])
     print(f"{run} has {len(frames)} saved frames, {len(measurements)} tracked frames")
 
 

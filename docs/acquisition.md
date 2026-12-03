@@ -36,3 +36,14 @@ python render_sweep.py data/continuous-sweep output/video/stroboscope-sweep.mp4 
 ```
 
 Rendering requires FFmpeg on PATH. It screens for visible bolt markers and beam centerlines and selects frames for a uniformly advancing frequency label. Each displayed frame also shows its recorded drive frequency. Use phase-stepped captures for the quantitative frequency response.
+
+## Reproduce the upper-band repeatability figure
+
+The included upper-band and fine-step visit summaries contain the
+fitted shaft and beam motion from each eight-phase visit. The plot
+script preserves ascending, descending, and extra revisits as
+separate markers and prints the local fit for each pass.
+
+```powershell
+python plot_upper_repeats.py examples/upper-band-visits.csv output/upper-response-repeats.pdf --fine examples/upper-fine-visits.csv
+```

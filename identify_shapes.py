@@ -111,7 +111,7 @@ def analyze(run, mode, half_length, band=None):
     fig, ax = plt.subplots(figsize=(6.5, 2.35), layout="constrained")
     ax.plot(x, model, label=f"Predicted mode {mode}")
     ax.plot(x, observed, '.', ms=3, label=f"Strobe, {frequency:.2f} Hz")
-    ax.set(xlabel="Right-half position x/L", ylabel="Rotation-removed motion (mm)")
+    ax.set(xlabel="Right-half position x/L", ylabel="Projected motion (mm)")
     ax.axhline(0, color=".8", linewidth=.7)
     ax.legend()
     fig.savefig(run / f"shape-mode-{mode}.pdf")

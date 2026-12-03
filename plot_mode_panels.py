@@ -22,8 +22,8 @@ def match_brightness(photo):
 
 
 def plot(output, modes):
-    fig = plt.figure(figsize=(7.1, 2.78), layout="constrained")
-    grid = fig.add_gridspec(2, 3, height_ratios=[1.40, .66])
+    fig = plt.figure(figsize=(7.1, 4.75), layout="constrained")
+    grid = fig.add_gridspec(3, 2, width_ratios=[.43, .57])
     axes = []
     for n, (csv_path, image_path, frequency) in enumerate(modes, 1):
         data = np.genfromtxt(csv_path, names=True, delimiter=",")
@@ -31,7 +31,7 @@ def plot(output, modes):
         height, width = frame.shape[:2]
         photo = frame[round(.29*height):round(.76*height),
                       round(.005*width):round(.925*width), ::-1]
-        ax = fig.add_subplot(grid[0, n-1], sharex=axes[0] if axes else None,
+        ax = fig.add_subplot(grid[n-1, 0], sharex=axes[0] if axes else None,
                              sharey=axes[0] if axes else None)
         axes.append(ax)
         ax.plot(data["x_over_L"], data["model_mm"], color="#215e94",
@@ -43,13 +43,13 @@ def plot(output, modes):
         ax.set(xlim=(.20, .92), xticks=[.2, .4, .6, .8])
         ax.tick_params(labelsize=9)
         ax.grid(alpha=.18)
-        if n != 1:
-            ax.tick_params(labelleft=False)
-        image_ax = fig.add_subplot(grid[1, n-1])
+        if n != 3:
+            ax.tick_params(labelbottom=False)
+        image_ax = fig.add_subplot(grid[n-1, 1])
         image_ax.imshow(match_brightness(photo), interpolation="antialiased")
         image_ax.set_axis_off()
-    axes[0].set_ylabel("Projected motion (mm)", fontsize=9.5)
-    axes[1].set_xlabel("Right-half position x/L", fontsize=9.5)
+    axes[1].set_ylabel("Projected motion (mm)", fontsize=9.5)
+    axes[2].set_xlabel("Right-half position x/L", fontsize=9.5)
     handles, labels = axes[0].get_legend_handles_labels()
     fig.legend(handles, labels, fontsize=9, frameon=False, ncols=2,
                loc="outside upper center")

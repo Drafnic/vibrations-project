@@ -19,11 +19,15 @@ constexpr uint32_t JogLeaseUs = 450000;
 constexpr int64_t JogUnitsPerStep = 112500000; // Milli-degrees/second times microseconds per 0.1125-degree step
 constexpr uint32_t AmplitudeTransitionUs = 100000;
 constexpr uint32_t DriverBaud = 40000;
+// Adjust for the motor and cooling before rebuilding. IRUN 15 is about 0.89 A RMS
+// with 0.11-ohm sense resistors and the voltage range configured below.
+constexpr uint32_t DriverRunCurrent = 15;
+static_assert(DriverRunCurrent >= 4 && DriverRunCurrent <= 31, "IRUN must be 4-31");
 constexpr double StepsPerDegree = 3200.0 / 360.0; // 1.8-degree motor, 16 microsteps
 constexpr unsigned SineSize = 512;
 
 struct Settings {
-  uint32_t amplitude = 32;  // 1/16 microsteps from the center
+  uint32_t amplitude = 8;  // 1/16 microsteps from the center
   uint32_t period = 2000000; // microseconds
   uint32_t phase = 90000;   // millidegrees
   uint32_t delay = 0;       // microseconds
@@ -122,7 +126,7 @@ static const char *configureDriver() {
   delayMicroseconds(1000);
   constexpr uint32_t driverMode = 0x000000c4; // SpreadCycle, UART microstep selection, UART enabled
   driverWrite(0x00, driverMode);
-  driverWrite(0x10, 0x00061f04); // IHOLDDELAY=6, IRUN=31 (~1.77 A RMS), IHOLD=4
+  driverWrite(0x10, (6u << 16) | (DriverRunCurrent << 8) | 4u); // IHOLDDELAY=6, IHOLD=4
   driverWrite(0x6c, 0x14010053); // 16 microsteps, interpolation on, TOFF=3
   uint32_t final;
   if (!driverRead(2, final) || final != ((initial + 3) & 255)) {

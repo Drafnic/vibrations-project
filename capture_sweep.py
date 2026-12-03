@@ -56,8 +56,9 @@ def run_sweep(camera, port, output):
             width = min(1., 45/end)
             spec = f"SET {amplitude} {start} {phase} 0 {width:.3f} 1 {end} {duration}"
             command(port, spec)
-            if count == 0:
+            if not started:
                 command(port, "START")
+                started = True
             last_poll = -1
             deadline = time.monotonic()+duration+6
             next_save = time.monotonic()+.5
@@ -110,9 +111,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--port", default="COM10")
+    parser.add_argument("--camera", type=int, default=0)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
-    camera = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+    camera = cv2.VideoCapture(args.camera, cv2.CAP_DSHOW)
     if not camera.isOpened():
         raise RuntimeError("Could not open the USB capture card")
     try:

@@ -114,44 +114,57 @@ def fit_resonance(freq, values, lo, hi):
     return result.x, np.sqrt(np.mean(result.fun**2))
 
 
-def plot_response(hz, gamma, sensors, measured, output=None, repeats=None):
+def plot_response(hz, gamma, sensors, measured, output=None, repeats=None, intermediate=None):
     f = np.unique(np.r_[np.geomspace(1, 200, 2300), hz[:3]])
-    fig, axes = plt.subplots(2, 1, sharex=True, figsize=(7.1, 2.45),
+    fig, axes = plt.subplots(2, 1, sharex=True, figsize=(7.1, 4.05),
                              layout="constrained")
+    axes[0].set_yscale("log")
     for ax in axes:
         ax.set_xscale("log")
-        ax.set_xlim(1, 200)
-        ax.grid(True, which="both", alpha=.2)
-        for peak in hz[:3]:
-            ax.axvline(peak, color=".7", linestyle=":", linewidth=.8)
-    for k, (label, color) in enumerate((("Tip", "#215e94"), ("0.75L", "#a24028"))):
+        ax.set_xlim(1.75, 180)
+        ax.grid(True, which="major", color=".86", linewidth=.75)
+        ax.tick_params(labelsize=9)
+        ax.set_xticks([2, 3, 5, 10, 20, 40, 80, 160],
+                      labels=["2", "3", "5", "10", "20", "40", "80", "160"])
+        ax.minorticks_off()
+    styles = (
+        (measured, "o", "Sweep"),
+        (intermediate, "D", "Intermediate"),
+        (repeats, "x", "Recheck"),
+    )
+    for k, (label, color, linestyle) in enumerate((
+            ("Tip", "#215e94", "-"), ("0.75L", "#a24028", "--"))):
         nominal = response(f, hz, gamma, sensors, DAMPING)[:, k]
-        axes[0].loglog(f, abs(nominal)*1e3, color=color, label=label)
-        axes[1].plot(f, np.angle(nominal, deg=True), color=color)
-        if measured:
-            freq, values = measured
-            axes[0].scatter(freq, abs(values[:, k])*1e3, marker="o", s=10,
-                            facecolors="none", edgecolors=color)
-            axes[1].scatter(freq, np.angle(values[:, k], deg=True), marker="o",
-                            s=10, facecolors="none", edgecolors=color)
-        if repeats is not None:
-            freq, values = repeats
-            axes[0].scatter(freq, abs(values[:, k])*1e3, marker="x", s=12,
-                            color=color, linewidth=.75)
-            axes[1].scatter(freq, np.angle(values[:, k], deg=True),
-                            marker="x", s=12, color=color, linewidth=.75)
+        axes[0].plot(f, abs(nominal)*1e3, color=color, ls=linestyle,
+                     linewidth=1.3, label=label)
+        phase = np.angle(nominal, deg=True)
+        # Wrapped phase jumps are plotting discontinuities, not vertical trends.
+        phase[1:][abs(np.diff(phase)) > 180] = np.nan
+        axes[1].plot(f, phase, color=color, ls=linestyle, linewidth=1.3)
+        for data, mark, _ in styles:
+            if data is None:
+                continue
+            freq, values = data
+            y = (abs(values[:, k])*1e3, np.angle(values[:, k], deg=True))
+            for ax, values_at_station in zip(axes, y):
+                options = {"color": color} if mark == "x" else {
+                    "facecolors": color if mark == "D" else "white", "edgecolors": color
+                }
+                ax.scatter(freq, values_at_station, marker=mark, s=23, linewidth=.85,
+                           zorder=4, **options)
     handles, labels = axes[0].get_legend_handles_labels()
-    if measured is not None:
-        handles.append(Line2D([], [], marker="o", markerfacecolor="none",
-                              color=".25", linestyle="none"))
-        labels.append("Sweep")
-    if repeats is not None:
-        handles.append(Line2D([], [], marker="x", color=".25", linestyle="none"))
-        labels.append("Rechecks")
-    axes[0].legend(handles, labels, loc="best", fontsize=7, ncols=2)
-    axes[0].set_ylabel("Gain (mm/rad)")
+    for data, mark, label in styles:
+        if data is None:
+            continue
+        handles.append(Line2D([], [], marker=mark, color=".25", linestyle="none",
+                              markerfacecolor="white" if mark == "o" else ".25",
+                              markersize=4.8))
+        labels.append(label)
+    fig.legend(handles, labels, loc="outside upper center", fontsize=9, ncols=5,
+               frameon=False)
+    axes[0].set_ylabel("Flexural gain (mm/rad)", fontsize=10)
     axes[1].set(ylabel="Phase (deg)", xlabel="Drive frequency (Hz)",
-                ylim=(-185, 185), yticks=[-180, 0, 180])
+                ylim=(-187, 187), yticks=[-180, -90, 0, 90, 180])
     name = "frequency-response-measured.pdf" if measured else "frequency-response.pdf"
     destination = output or ROOT / "figures" / name
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -161,6 +174,7 @@ def plot_response(hz, gamma, sensors, measured, output=None, repeats=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--measurements", type=Path, action="append", default=[])
+    parser.add_argument("--intermediate-measurements", type=Path, action="append", default=[])
     parser.add_argument("--fit-band", nargs=2, type=float, action="append",
                         metavar=("LOW", "HIGH"), default=[])
     parser.add_argument("--output", type=Path)
@@ -188,7 +202,11 @@ def main():
         gain = np.column_stack((rows["tip_gain"], rows["interior_gain"]))*1e-3
         phase = np.deg2rad(np.column_stack((rows["tip_phase_deg"], rows["interior_phase_deg"])))
         repeats = (rows["hz"], gain*np.exp(1j*phase))
-    plot_response(hz, gamma, sensors, measured, args.output, repeats)
+    intermediate = None
+    if args.intermediate_measurements:
+        runs = [measured_response(path) for path in args.intermediate_measurements]
+        intermediate = tuple(np.concatenate(parts) for parts in zip(*runs))
+    plot_response(hz, gamma, sensors, measured, args.output, repeats, intermediate)
     print("f (Hz), participation (mm), tip gain and 0.75L gain (mm/rad) at f")
     for fn, gn, gains in zip(hz[:3], gamma[:3],
                               abs(response(hz[:3], hz, gamma, sensors, DAMPING))):

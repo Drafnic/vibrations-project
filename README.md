@@ -135,3 +135,16 @@ eight-phase rechecks while keeping the broader sweeps as the source
 for local resonance fits. The capture options --phase-dwell and
 --phase-retry lengthen the frame selection window without changing
 the commanded motion or pulse width.
+
+A continuous sweep makes an illustrative video. It uses slower
+physical ramps near the observed mode bands and records the actual
+controller frequency with each candidate camera image:
+
+    python capture_sweep.py data/continuous-sweep
+    python render_sweep.py data/continuous-sweep output/video/stroboscope-sweep.mp4 --seconds 120
+
+The renderer validates the bolt and beam visibility, then selects the
+nearest accepted frame for a uniformly advancing frequency label.
+It also displays the source frame's recorded frequency and flash
+setting. The video comes from the continuous sweep, while the
+stepped captures remain the input to the quantitative FRF analysis.

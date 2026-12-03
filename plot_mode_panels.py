@@ -6,8 +6,19 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+import cv2
 
 from track_beam import read
+
+
+def match_brightness(photo):
+    """Apply one gain and offset per frame for display only."""
+    luminance = cv2.cvtColor(photo, cv2.COLOR_RGB2GRAY)
+    low, high = np.percentile(luminance, [15, 98])
+    if high <= low:
+        return photo
+    gain = (184.-65.) / (high-low)
+    return np.clip(gain*(photo.astype(np.float32)-low)+65., 0, 255).astype(np.uint8)
 
 
 def plot(output, modes):
@@ -35,7 +46,7 @@ def plot(output, modes):
         if n != 1:
             ax.tick_params(labelleft=False)
         image_ax = fig.add_subplot(grid[1, n-1])
-        image_ax.imshow(photo, interpolation="antialiased")
+        image_ax.imshow(match_brightness(photo), interpolation="antialiased")
         image_ax.set_axis_off()
     axes[0].set_ylabel("Projected motion (mm)", fontsize=9.5)
     axes[1].set_xlabel("Right-half position x/L", fontsize=9.5)

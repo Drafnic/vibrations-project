@@ -31,16 +31,23 @@ class RingMarker:
         return np.average(np.column_stack((xx.ravel()+x-r, yy.ravel()+y-r)),
                           weights=weights.ravel(), axis=0)
 
-    def _blue_centroid(self, frame, predicted=None):
+    def _blue_centroid(self, frame, predicted=None, relaxed=False):
         location = self.center if predicted is None else predicted
         radius = round(1.18*self.radius if predicted is None else .20*self.radius)
         x, y = np.rint(location).astype(int)
         x0, y0 = max(0, x-radius), max(0, y-radius)
         crop = frame[y0:y+radius+1, x0:x+radius+1]
         hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
-        blue = cv2.inRange(hsv, (86, 90, 35), (135, 255, 255))
         chroma = crop[:, :, 0].astype(float)-crop[:, :, 2]
-        blue[chroma < 22] = 0
+        if relaxed:
+            # Bright pulses can wash blue paint toward cyan. Require local
+            # chroma contrast to keep the surrounding ring out of the mask.
+            blue = cv2.inRange(hsv, (78, 32, 50), (135, 255, 255))
+            peak = np.percentile(chroma[blue != 0], 99) if np.any(blue) else 0
+            blue[chroma < max(24, .76*peak)] = 0
+        else:
+            blue = cv2.inRange(hsv, (86, 90, 35), (135, 255, 255))
+            blue[chroma < 22] = 0
         count, labels, stats, centers = cv2.connectedComponentsWithStats(blue)
         distance = np.linalg.norm(centers + (x0, y0) - self.center, axis=1)
         options = [i for i in range(1, count)
@@ -55,8 +62,14 @@ class RingMarker:
         return center, len(weights)
 
     def angle(self, frame):
-        center, area = self._blue_centroid(frame, self.reference)
-        if not .25*self.reference_area <= area <= 3*self.reference_area:
-            raise ValueError("Blue shaft marker is partially exposed or merged")
+        for relaxed in (False, True):
+            try:
+                center, area = self._blue_centroid(frame, self.reference, relaxed)
+            except ValueError:
+                continue
+            if .25*self.reference_area <= area <= 3*self.reference_area:
+                break
+        else:
+            raise ValueError("Blue shaft marker is unresolved or partially exposed")
         a, b = self.reference_vector, center-self.center
         return np.arctan2(a[0]*b[1]-a[1]*b[0], a @ b)

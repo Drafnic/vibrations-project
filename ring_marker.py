@@ -14,21 +14,22 @@ class RingMarker:
 
     @staticmethod
     def _shaft_center(frame, midpoint, half_span):
-        # Find the nearly round pink hub near the midpoint of the beam.
+        # A disk-shaped blur suppresses the narrow beam and retains the
+        # bright shaft hub, even when the pink plastic is overexposed.
         x, y = np.rint(midpoint).astype(int)
         r = round(.055*half_span)
         crop = frame[y-r:y+r+1, x-r:x+r+1]
-        hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
-        pink = cv2.inRange(hsv, (139, 35, 65), (179, 255, 255))
-        count, _, stats, centers = cv2.connectedComponentsWithStats(pink)
-        candidates = [i for i in range(1, count)
-                      if stats[i, cv2.CC_STAT_AREA] > 60
-                      and .5 < stats[i, cv2.CC_STAT_WIDTH]
-                      / stats[i, cv2.CC_STAT_HEIGHT] < 1.7]
-        if not candidates:
-            raise ValueError("Could not locate the pink shaft hub in the reference")
-        label = max(candidates, key=lambda i: stats[i, cv2.CC_STAT_AREA])
-        return centers[label]+(x-r, y-r)
+        gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY).astype(np.float32)
+        smooth = cv2.GaussianBlur(gray, (0, 0), max(2., .010*half_span))
+        lo = r//3
+        _, peak, _, local = cv2.minMaxLoc(smooth[lo:-lo, lo:-lo])
+        if peak-np.median(smooth) < 6:
+            raise ValueError("Could not locate the shaft hub in the reference")
+        px, py = np.array(local)+lo
+        yy, xx = np.mgrid[py-2:py+3, px-2:px+3]
+        weights = smooth[yy, xx]-np.min(smooth)
+        return np.average(np.column_stack((xx.ravel()+x-r, yy.ravel()+y-r)),
+                          weights=weights.ravel(), axis=0)
 
     def _blue_centroid(self, frame, predicted=None):
         location = self.center if predicted is None else predicted

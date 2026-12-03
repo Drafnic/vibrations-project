@@ -43,7 +43,8 @@ def capture(camera, port, duration, label, preview, require_image=True, retry=0.
         if not ok:
             raise RuntimeError("Capture card stopped returning frames")
         sample = frame[::3, ::3]
-        orange_pixels = cv2.countNonZero(orange_mask(sample))
+        mask = orange_mask(sample)
+        orange_pixels = cv2.countNonZero(mask)
         score = orange_pixels * 5
         score += int(np.count_nonzero(sample.max(axis=2) > 55))
         color_bars = (np.median(frame[::16, ::16].astype(float).std(axis=0)) < 2
@@ -107,7 +108,7 @@ def run(args):
                                         label + " | settling", args.preview, require_image=False)
                             capture(camera, port, max(.13, 1.1/frequency),
                                     label, args.preview, require_image=False)
-                            frame, score = capture(camera, port, max(.7, 8/frequency),
+                            frame, score = capture(camera, port, max(.7, 3/frequency),
                                                    label, args.preview,
                                                    require_image=False, retry=4.)
                             if frame is None:

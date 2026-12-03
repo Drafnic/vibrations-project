@@ -94,3 +94,13 @@ find the orange bolt heads and estimate hub angle from the beam tangent:
 
 The tracker reports rejected frames. Inspect the captures and check the
 optical hub angle before interpreting resonance or damping fits.
+
+For profile identification independent of an optical hub-angle
+measurement, fit the phase-stepped centerline and compare it to the
+model after removing the same linear rotation term from both:
+
+    python identify_shapes.py data/high-profile-1125 3 --band 124 160
+
+The script writes a frequency-by-frequency shape summary and a
+comparison plot and CSV for the strongest selected projection.
+The capture CLI accepts an explicit drive up to 1.125 degrees.

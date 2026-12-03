@@ -142,8 +142,8 @@ def main():
     args = parser.parse_args()
     if not all(0.05 <= f <= 160 for f in args.frequencies):
         parser.error("Frequencies must be within the tested range of 0.05 to 160 Hz")
-    if not .1125 <= args.amplitude <= .9 or not .05 <= args.width <= 1:
-        parser.error("Use at most 0.9 degrees and a 0.05 to 1 ms pulse")
+    if not .1125 <= args.amplitude <= 1.125 or not .05 <= args.width <= 1:
+        parser.error("Use at most 1.125 degrees and a 0.05 to 1 ms pulse")
     if args.phases < 4:
         parser.error("At least four phases are required")
     run(args)

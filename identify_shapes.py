@@ -18,7 +18,7 @@ def remove_rotation(profile, x):
     return profile - x * (x @ profile) / (x @ x)
 
 
-def extract_profiles(run, half_length):
+def extract_profiles(run, half_length, visit=None):
     reference = read(run / "reference.png")
     tips = bolt_centers(reference)
     cx, cy = tips.mean(axis=0)
@@ -31,6 +31,8 @@ def extract_profiles(run, half_length):
     groups = {}
     with (run / "frames.csv").open(newline="") as source:
         for row in csv.DictReader(source):
+            if visit is not None and row["frame"].split("_", 1)[0] != visit:
+                continue
             frame = read(run / row["frame"])
             try:
                 current_tips = bolt_centers(frame)
@@ -76,11 +78,12 @@ def identify(xi, entries, templates):
     return x, response, modes, correlation, scores, mode_projection, spatial_rms, phase_rms
 
 
-def analyze(run, mode, half_length, band=None):
-    xi, groups = extract_profiles(run, half_length)
+def analyze(run, mode, half_length, band=None, visit=None):
+    xi, groups = extract_profiles(run, half_length, visit)
     brackets = ((.1, 1.8), (3.7, 4.7), (6.9, 7.85))
     templates = [shape(brentq(characteristic, lo, hi), xi) for lo, hi in brackets]
-    summary = run / "shape-summary.csv"
+    suffix = f"-{visit}" if visit else ""
+    summary = run / f"shape-summary{suffix}.csv"
     results = {}
     with summary.open("w", newline="") as target:
         writer = csv.writer(target)
@@ -114,8 +117,8 @@ def analyze(run, mode, half_length, band=None):
     ax.set(xlabel="Right-half position x/L", ylabel="Projected motion (mm)")
     ax.axhline(0, color=".8", linewidth=.7)
     ax.legend()
-    fig.savefig(run / f"shape-mode-{mode}.pdf")
-    np.savetxt(run / f"shape-mode-{mode}.csv", np.column_stack((x, observed, model)),
+    fig.savefig(run / f"shape-mode-{mode}{suffix}.pdf")
+    np.savetxt(run / f"shape-mode-{mode}{suffix}.csv", np.column_stack((x, observed, model)),
                delimiter=",", header="x_over_L,observed_mm,model_mm", comments="")
     entries = groups[frequency]
     # Images nearest the positive and negative peak of the fitted profile.
@@ -130,5 +133,6 @@ if __name__ == "__main__":
     parser.add_argument("mode", type=int, choices=(1, 2, 3))
     parser.add_argument("--half-length", type=float, default=.15)
     parser.add_argument("--band", type=float, nargs=2, metavar=("LOW", "HIGH"))
+    parser.add_argument("--visit", help="Use frames from a single visit, such as f002")
     args = parser.parse_args()
-    analyze(args.run, args.mode, args.half_length, args.band)
+    analyze(args.run, args.mode, args.half_length, args.band, args.visit)

@@ -4,12 +4,17 @@ import numpy as np
 
 
 class RingMarker:
-    def __init__(self, reference, reference_tips):
+    def __init__(self, reference, reference_tips, shaft_center=None):
         half_span = np.linalg.norm(reference_tips[1] - reference_tips[0])/2
         midpoint = reference_tips.mean(axis=0)
-        self.center = self._shaft_center(reference, midpoint, half_span)
+        self.center = (self._shaft_center(reference, midpoint, half_span)
+                       if shaft_center is None else np.asarray(shaft_center, dtype=float))
         self.radius = half_span*.25  # 37.5 mm ring radius for a 150 mm half-span.
-        self.reference, self.reference_area = self._blue_centroid(reference)
+        initial = self.center + np.array([0., self.radius])
+        try:
+            self.reference, self.reference_area = self._blue_centroid(reference, initial, relaxed=True)
+        except ValueError:
+            self.reference, self.reference_area = self._blue_centroid(reference)
         self.reference_vector = self.reference - self.center
 
     @staticmethod
@@ -51,7 +56,7 @@ class RingMarker:
         count, labels, stats, centers = cv2.connectedComponentsWithStats(blue)
         distance = np.linalg.norm(centers + (x0, y0) - self.center, axis=1)
         options = [i for i in range(1, count)
-                   if stats[i, cv2.CC_STAT_AREA] >= 14
+                   if 14 <= stats[i, cv2.CC_STAT_AREA] <= .03*self.radius**2
                    and .76*self.radius <= distance[i] <= 1.14*self.radius]
         if not options:
             raise ValueError("Blue shaft marker is unresolved")

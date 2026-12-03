@@ -5,6 +5,7 @@ from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.lines import Line2D
 import numpy as np
 from scipy.integrate import simpson
 from scipy.optimize import brentq, least_squares
@@ -113,7 +114,7 @@ def fit_resonance(freq, values, lo, hi):
     return result.x, np.sqrt(np.mean(result.fun**2))
 
 
-def plot_response(hz, gamma, sensors, measured, output=None):
+def plot_response(hz, gamma, sensors, measured, output=None, repeats=None):
     f = np.unique(np.r_[np.geomspace(1, 200, 2300), hz[:3]])
     fig, axes = plt.subplots(2, 1, sharex=True, figsize=(7.1, 2.45),
                              layout="constrained")
@@ -133,7 +134,21 @@ def plot_response(hz, gamma, sensors, measured, output=None):
                             facecolors="none", edgecolors=color)
             axes[1].scatter(freq, np.angle(values[:, k], deg=True), marker="o",
                             s=10, facecolors="none", edgecolors=color)
-    axes[0].legend(loc="best", fontsize=8)
+        if repeats is not None:
+            freq, values = repeats
+            axes[0].scatter(freq, abs(values[:, k])*1e3, marker="x", s=12,
+                            color=color, linewidth=.75)
+            axes[1].scatter(freq, np.angle(values[:, k], deg=True),
+                            marker="x", s=12, color=color, linewidth=.75)
+    handles, labels = axes[0].get_legend_handles_labels()
+    if measured is not None:
+        handles.append(Line2D([], [], marker="o", markerfacecolor="none",
+                              color=".25", linestyle="none"))
+        labels.append("Sweep")
+    if repeats is not None:
+        handles.append(Line2D([], [], marker="x", color=".25", linestyle="none"))
+        labels.append("Rechecks")
+    axes[0].legend(handles, labels, loc="best", fontsize=7, ncols=2)
     axes[0].set_ylabel("Gain (mm/rad)")
     axes[1].set(ylabel="Phase (deg)", xlabel="Drive frequency (Hz)",
                 ylim=(-185, 185), yticks=[-180, 0, 180])
@@ -149,6 +164,7 @@ def main():
     parser.add_argument("--fit-band", nargs=2, type=float, action="append",
                         metavar=("LOW", "HIGH"), default=[])
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--repeat-summary", type=Path, action="append", default=[])
     args = parser.parse_args()
     hz, gamma, sensors = modal_model()
     measured = None
@@ -163,7 +179,16 @@ def main():
         (fn, damping), error = fit_resonance(*measured, lo, hi)
         print(f"{lo:g}-{hi:g} Hz: fn={fn:.4f} Hz, damping={100*damping:.3f}%, "
               f"scaled complex residual RMS={error:.4g}")
-    plot_response(hz, gamma, sensors, measured, args.output)
+    repeats = None
+    if args.repeat_summary:
+        samples = [np.atleast_1d(np.genfromtxt(path, delimiter=",", names=True))
+                   for path in args.repeat_summary]
+        rows = np.concatenate(samples)
+        rows = rows[rows["phases"] == 8]
+        gain = np.column_stack((rows["tip_gain"], rows["interior_gain"]))*1e-3
+        phase = np.deg2rad(np.column_stack((rows["tip_phase_deg"], rows["interior_phase_deg"])))
+        repeats = (rows["hz"], gain*np.exp(1j*phase))
+    plot_response(hz, gamma, sensors, measured, args.output, repeats)
     print("f (Hz), participation (mm), tip gain and 0.75L gain (mm/rad) at f")
     for fn, gn, gains in zip(hz[:3], gamma[:3],
                               abs(response(hz[:3], hz, gamma, sensors, DAMPING))):

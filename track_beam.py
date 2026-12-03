@@ -141,10 +141,10 @@ def write_shaft_diagnostics(run, marker, frames):
                              np.angle(1j*z, deg=True), residual])
 
 
-def track(run, half_length):
+def track(run, half_length, shaft_center=None):
     reference = read(run / "reference.png")
     reference_tips = bolt_centers(reference)
-    marker = RingMarker(reference, reference_tips)
+    marker = RingMarker(reference, reference_tips, shaft_center)
     print(f"Blue marker radius: {np.linalg.norm(marker.reference_vector):.1f} pixels")
     angle0, tips0, inside0 = stations(reference, reference_tips, half_length, marker)
     with (run / "frames.csv").open(newline="") as source:
@@ -161,13 +161,13 @@ def track(run, half_length):
         left, right = tips-tips0
         left_inside, right_inside = inside-inside0
         accepted.append((frame["hz"], frame["phase_deg"], np.rad2deg(angle-angle0),
-                         right, left, right_inside, left_inside))
+                         right, left, right_inside, left_inside, frame["frame"]))
     with (run / "measurements.csv").open("w", newline="") as target:
         writer = csv.writer(target)
         writer.writerow(["hz", "phase_deg", "hub_deg", "right_tip_mm", "left_tip_mm",
-                         "right_075_mm", "left_075_mm"])
+                         "right_075_mm", "left_075_mm", "frame"])
         writer.writerows(accepted)
-    write_diagnostics(run, accepted, half_length)
+    write_diagnostics(run, [row[:-1] for row in accepted], half_length)
     print(f"Tracked {len(accepted)} of {len(frames)} frames in {run}")
 
 
@@ -176,5 +176,7 @@ if __name__ == "__main__":
     parser.add_argument("run", type=Path)
     parser.add_argument("--half-length", type=float, default=.15)
     parser.add_argument("--angle-source", choices=("ring",), help=argparse.SUPPRESS)
+    parser.add_argument("--shaft-center", nargs=2, type=float, metavar=("X", "Y"),
+                        help="Calibrated shaft center in reference-image pixels")
     args = parser.parse_args()
-    track(args.run, args.half_length)
+    track(args.run, args.half_length, args.shaft_center)

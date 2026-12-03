@@ -124,9 +124,9 @@ def run(args):
                                         label + " | settling", preview, require_image=False)
                             capture(camera, port, max(.13, 1.1/frequency),
                                     label, preview, require_image=False)
-                            frame, score = capture(camera, port, max(.7, 3/frequency),
+                            frame, score = capture(camera, port, max(args.phase_dwell, 3/frequency),
                                                    label, preview,
-                                                   require_image=False, retry=4.,
+                                                   require_image=False, retry=args.phase_retry,
                                                    blue_marker=args.blue_marker)
                             if frame is None:
                                 print(f"No illuminated frame at {frequency:g} Hz, {phase:g} deg", flush=True)
@@ -156,6 +156,8 @@ def main():
                         metavar=("WIDTH", "HEIGHT"))
     parser.add_argument("--width", type=float, default=1.)
     parser.add_argument("--settle", type=float, default=0.)
+    parser.add_argument("--phase-dwell", type=float, default=.7)
+    parser.add_argument("--phase-retry", type=float, default=4.)
     parser.add_argument("--phases", type=int, default=8)
     parser.add_argument("--blue-marker", action="store_true",
                         help="Prefer frames that illuminate the blue shaft marker")
@@ -169,6 +171,8 @@ def main():
         parser.error("Use at most 1.125 degrees and a 0.05 to 1 ms pulse")
     if args.preview and len(args.preview) != 2:
         parser.error("--preview accepts either no coordinates or X Y")
+    if args.phase_dwell <= 0 or args.phase_retry < 0:
+        parser.error("Phase dwell must be positive and retry time nonnegative")
     if args.phases < 4:
         parser.error("At least four phases are required")
     run(args)
@@ -176,4 +180,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

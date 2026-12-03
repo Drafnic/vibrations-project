@@ -119,3 +119,19 @@ The tracker records individual optical angles in shaft-angles.csv
 and the fitted shaft amplitude, phase, and residual in
 shaft-response.csv. Its phase convention uses clockwise angle in the
 camera image and a positive sine as the command reference.
+
+To evaluate repeated visits without averaging them together, use
+evaluate_repeats.py after track_beam.py. If the stationary image
+overexposes the shaft center, track_beam.py accepts --shaft-center X Y
+with calibrated coordinates from that run's reference image. The
+repeat table uses the individual complex response from each visit.
+
+    python track_beam.py data/final-mid --shaft-center 1157 761
+    python evaluate_repeats.py data/final-mid
+    python identify_shapes.py data/final-mid 2 --visit f001
+
+Pass --repeat-summary to frequency_response.py to overlay complete
+eight-phase rechecks while keeping the broader sweeps as the source
+for local resonance fits. The capture options --phase-dwell and
+--phase-retry lengthen the frame selection window without changing
+the commanded motion or pulse width.

@@ -9,6 +9,8 @@ import cv2
 import numpy as np
 import serial
 
+from capture_preview import open_preview
+
 WINDOW = "Stroboscope - Esc to stop"
 
 
@@ -66,7 +68,7 @@ def capture(camera, port, duration, label, preview, require_image=True, retry=0.
             best_rank = rank
             best, best_score = frame, score
         if preview:
-            display = cv2.resize(frame if best is None else best, (1100, 620))
+            display = (frame if best is None else best).copy()
             cv2.putText(display, label, (18, 45), cv2.FONT_HERSHEY_SIMPLEX,
                         1, (100, 255, 255), 2, cv2.LINE_AA)
             cv2.imshow(WINDOW, display)
@@ -91,16 +93,17 @@ def run(args):
     camera.set(cv2.CAP_PROP_FRAME_WIDTH, args.resolution[0])
     camera.set(cv2.CAP_PROP_FRAME_HEIGHT, args.resolution[1])
     camera.set(cv2.CAP_PROP_FPS, 30)
-    if args.preview:
-        cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL)
-        cv2.resizeWindow(WINDOW, 1250, 705)
-        cv2.moveWindow(WINDOW, args.preview[0], args.preview[1])
+    preview = not args.no_preview
     try:
+        if preview:
+            bounds = open_preview(WINDOW, np.zeros((620, 1100, 3), dtype=np.uint8), args.preview)
+            if bounds:
+                print(f"Full-screen preview monitor bounds: {bounds}", flush=True)
         with serial.Serial(args.port, 115200, timeout=.35) as port:
             try:
                 command(port, "STOP")
                 command(port, "LIGHT 1")
-                frame, _ = capture(camera, port, 10, "Stationary reference | waiting for HDMI", args.preview, blue_marker=args.blue_marker)
+                frame, _ = capture(camera, port, 10, "Stationary reference | waiting for HDMI", preview, blue_marker=args.blue_marker)
                 save(args.output / "reference.png", frame)
                 print(f"Captured video: {frame.shape[1]} x {frame.shape[0]}", flush=True)
                 command(port, "LIGHT 0")
@@ -118,11 +121,11 @@ def run(args):
                                 if not state["running"]:
                                     command(port, "START")
                                 capture(camera, port, max(1.6, 8/frequency, args.settle),
-                                        label + " | settling", args.preview, require_image=False)
+                                        label + " | settling", preview, require_image=False)
                             capture(camera, port, max(.13, 1.1/frequency),
-                                    label, args.preview, require_image=False)
+                                    label, preview, require_image=False)
                             frame, score = capture(camera, port, max(.7, 3/frequency),
-                                                   label, args.preview,
+                                                   label, preview,
                                                    require_image=False, retry=4.,
                                                    blue_marker=args.blue_marker)
                             if frame is None:
@@ -156,12 +159,16 @@ def main():
     parser.add_argument("--phases", type=int, default=8)
     parser.add_argument("--blue-marker", action="store_true",
                         help="Prefer frames that illuminate the blue shaft marker")
-    parser.add_argument("--preview", type=int, nargs=2, metavar=("X", "Y"))
+    parser.add_argument("--preview", type=int, nargs="*", metavar="PIXEL",
+                        help="Use X Y to override automatic placement with a windowed preview")
+    parser.add_argument("--no-preview", action="store_true", help="Run without a preview window")
     args = parser.parse_args()
     if not all(0.05 <= f <= 160 for f in args.frequencies):
         parser.error("Frequencies must be within the tested range of 0.05 to 160 Hz")
     if not .1125 <= args.amplitude <= 1.125 or not .05 <= args.width <= 1:
         parser.error("Use at most 1.125 degrees and a 0.05 to 1 ms pulse")
+    if args.preview and len(args.preview) != 2:
+        parser.error("--preview accepts either no coordinates or X Y")
     if args.phases < 4:
         parser.error("At least four phases are required")
     run(args)
@@ -169,3 +176,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

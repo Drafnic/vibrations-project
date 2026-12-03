@@ -10,6 +10,7 @@ import numpy as np
 from scipy.optimize import brentq
 
 from frequency_response import characteristic, shape
+from ring_marker import RingMarker
 from track_beam import bolt_centers, centerline, read, ridge, stations
 
 
@@ -20,7 +21,8 @@ def compare(run, frequency, mode, half_length, output):
     selected = available[np.argmin(abs(available-frequency))]
     reference = read(run / "reference.png")
     tips = bolt_centers(reference)
-    angle0, _, _ = stations(reference, tips, half_length)
+    marker = RingMarker(reference, tips)
+    angle0 = marker.angle(reference)
     cx, cy = tips.mean(axis=0)
     half_span = np.diff(tips[:, 0])[0]/2
     xi = np.linspace(.06, .96, 125)
@@ -34,7 +36,7 @@ def compare(run, frequency, mode, half_length, output):
             continue
         frame = read(run / row["frame"])
         try:
-            angle, moving_tips, _ = stations(frame, tips, half_length)
+            angle, moving_tips, _ = stations(frame, tips, half_length, marker)
         except ValueError:
             continue
         center_y = np.mean(moving_tips) * half_span / (half_length * 1000)

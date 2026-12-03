@@ -57,32 +57,13 @@ def centerline(filtered, xs, expect, search):
     return np.array(ys)
 
 
-def stations(frame, reference_tips, half_length, marker=None):
+def stations(frame, reference_tips, half_length, marker):
     tips = bolt_centers(frame)
     cx = np.mean(reference_tips[:, 0])
-    cy = np.mean(reference_tips[:, 1])
     half_span = .5*np.diff(reference_tips[:, 0])[0]
     filtered = ridge(frame)
-    if marker is not None:
-        angle = marker.angle(frame)
-        hub_y = marker.center[1]
-    else:
-        # Extrapolate the tangent at the hub. Model the leading flexural
-        # curvature independently on each side and omit the center fastener.
-        distance = np.arange(.040*half_span, .126*half_span, 2)
-        x = np.round(cx + np.r_[-distance, distance]).astype(int)
-        r = (x-cx)/half_span
-        near_hub = centerline(filtered, x, np.full(len(x), cy), 34)
-        ok = np.isfinite(near_hub)
-        if np.count_nonzero(ok & (r < 0)) < 12 or np.count_nonzero(ok & (r > 0)) < 12:
-            raise ValueError("Hub tangent is unresolved")
-        fit = np.column_stack((np.ones_like(r), r, r**2*(r < 0), r**2*(r > 0)))
-        coeff = np.linalg.lstsq(fit[ok], near_hub[ok], rcond=None)[0]
-        residual = near_hub[ok]-fit[ok]@coeff
-        if np.sqrt(np.mean(residual**2)) > 1.7:
-            raise ValueError("Hub tangent fit has excessive residual")
-        angle = np.arctan(coeff[1]/half_span)
-        hub_y = coeff[0]
+    angle = marker.angle(frame)
+    hub_y = marker.center[1]
     interior = []
     for side in (-1, 1):
         cols = np.arange(round(cx+side*.75*half_span)-7,
@@ -160,17 +141,15 @@ def write_shaft_diagnostics(run, marker, frames):
                              np.angle(1j*z, deg=True), residual])
 
 
-def track(run, half_length, angle_source="tangent"):
+def track(run, half_length):
     reference = read(run / "reference.png")
     reference_tips = bolt_centers(reference)
-    marker = RingMarker(reference, reference_tips) if angle_source == "ring" else None
-    if marker is not None:
-        print(f"Blue marker radius: {np.linalg.norm(marker.reference_vector):.1f} pixels")
+    marker = RingMarker(reference, reference_tips)
+    print(f"Blue marker radius: {np.linalg.norm(marker.reference_vector):.1f} pixels")
     angle0, tips0, inside0 = stations(reference, reference_tips, half_length, marker)
     with (run / "frames.csv").open(newline="") as source:
         frames = list(csv.DictReader(source))
-    if marker is not None:
-        write_shaft_diagnostics(run, marker, frames)
+    write_shaft_diagnostics(run, marker, frames)
     accepted = []
     for frame in frames:
         path = run / frame["frame"]
@@ -196,6 +175,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path)
     parser.add_argument("--half-length", type=float, default=.15)
-    parser.add_argument("--angle-source", choices=("tangent", "ring"), default="tangent")
+    parser.add_argument("--angle-source", choices=("ring",), help=argparse.SUPPRESS)
     args = parser.parse_args()
-    track(args.run, args.half_length, args.angle_source)
+    track(args.run, args.half_length)

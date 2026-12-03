@@ -72,10 +72,12 @@ The capture script uses the same USB command protocol as the control
 panel. Disconnect the panel and close its camera preview before starting
 a run so the script can open both devices. An example pilot run is:
 
-    python collect_strobe.py data/pilot 5.13 50.17 150.13 --preview 2300 100
+    python collect_strobe.py data/pilot 5.13 50.17 150.13
 
-The preview arguments are the window's screen coordinates. Press Esc
-in the preview to stop the run. Captures, the stationary reference, and
+The acquisition preview opens full-screen on the second monitor when
+available, with the primary monitor as a fallback. Press Esc in the
+preview to stop the run. Use --no-preview for unattended collection
+or --preview X Y to open a window at specific screen coordinates. Captures, the stationary reference, and
 the per-frame command metadata are recorded in the run directory.
 The script waits ten seconds for the phone's HDMI feed. It uses a
 0.9-degree peak command by default and limits test frequencies to
@@ -86,8 +88,8 @@ To overlay calibrated phase-stepped measurements, pass
 --measurements measurements.csv after exporting the angle and position
 columns listed in that script.
 
-For the overhead camera geometry used in this rig, the tracker can
-find the orange bolt heads and estimate hub angle from the beam tangent:
+For the overhead camera geometry used in this rig, the tracker finds
+the orange bolt heads and measures hub rotation from the blue shaft ring:
 
     python track_beam.py data/pilot
     python frequency_response.py --measurements data/pilot/measurements.csv
@@ -110,7 +112,7 @@ prefer images that illuminate the blue stripe as well as the orange
 tip markers:
 
     python collect_strobe.py data/marker-run 127.73 131.47 135.13 --resolution 2560 1440 --blue-marker
-    python track_beam.py data/marker-run --angle-source ring
+    python track_beam.py data/marker-run
     python plot_shaft_response.py figures/shaft-response.pdf data/marker-run
 
 The tracker records individual optical angles in shaft-angles.csv

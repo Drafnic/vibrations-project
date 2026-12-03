@@ -1,0 +1,8 @@
+__pycache__/
+data/
+output/
+build/
+*.aux
+*.log
+*.synctex.gz
+figures/frequency-response-measured.pdf

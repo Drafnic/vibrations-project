@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vibration controller</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="controller.js?v=light"></script>
+<script type="module" src="camera-launcher.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <div><p class="hardware">SKR PICO / X AXIS</p><h1>Vibration controller</h1></div>
+    <div class="connection"><span id="connection">Disconnected</span><button id="connect">Connect USB</button></div>
+  </header>
+  <div class="camera-bar">
+    <button id="open-camera" type="button">Open camera preview</button>
+    <button id="light-toggle" type="button" aria-pressed="false" disabled
+      title="Pulse HE at 100 Hz with a 1 ms pulse width">Light on</button>
+    <span id="camera-status" role="status"></span>
+  </div>
+  <section class="plot" aria-labelledby="plot-title">
+    <div class="section-title"><h2 id="plot-title">Motion &amp; flash timing</h2><span id="motion">Stopped</span></div>
+    <canvas id="wave" role="img" aria-label="Commanded sinusoidal position and flash window"></canvas>
+    <p id="timing"></p>
+  </section>
+  <form id="settings">
+    <section class="panel">
+      <h2>Motion</h2>
+      <label>Amplitude <span>degrees</span><input name="amplitude" type="number" min="0.1125" max="360" step="any" value="3.6" required></label>
+      <label><strong id="frequency-label">Frequency</strong> <span>Hz</span><input name="frequency" type="number" min="0.05" step="any" value="0.5" required></label>
+      <label class="toggle"><input name="sweep" type="checkbox"> Frequency sweep</label>
+      <div id="sweep-fields" hidden>
+        <label>End frequency <span>Hz</span><input name="sweepEnd" type="number" min="0.05" step="any" value="300" required disabled></label>
+        <label>Sweep duration <span>s</span><input name="sweepDuration" type="number" min="0.1" max="600" step="any" value="10" required disabled></label>
+        <p>After ramp-up, frequency sweeps once and holds at the end frequency.</p>
+      </div>
+      <p>Amplitude is measured from the center to one peak at the motor shaft.</p>
+    </section>
+    <section class="panel">
+      <div class="section-title"><h2>Strobe</h2><label class="toggle"><input name="strobe" type="checkbox" checked> Enabled</label></div>
+      <label>Phase <span>degrees</span><input name="phase" type="number" min="0" max="360" step="any" value="90" required></label>
+      <div id="presets" class="presets">
+        <button type="button" data-phase="0">0° Rising</button>
+        <button type="button" data-phase="90">90° Peak</button>
+        <button type="button" data-phase="180">180° Falling</button>
+        <button type="button" data-phase="270">270° Trough</button>
+      </div>
+      <label>Delay <span>ms</span><input name="delay" type="number" min="0" max="5000" step="any" value="0" required></label>
+      <label>Pulse width <span>ms</span><input name="width" type="number" min="0.05" max="500" step="any" value="1" required></label>
+    </section>
+    <section class="panel jog-panel">
+      <h2>Jog motor</h2>
+      <div class="jog-controls">
+        <label>Jog speed <span>°/s</span><input name="jogSpeed" type="number" min="0.1" max="3600" step="any" value="10" required></label>
+        <div class="actions">
+          <button type="button" id="jog-negative" disabled>Hold −</button>
+          <button type="button" id="jog-positive" disabled>Hold +</button>
+        </div>
+      </div>
+      <p>Hold a direction to rotate the shaft or move the center of the swing.</p>
+    </section>
+    <footer>
+      <p class="field-help">Hold Shift and scroll over a number to adjust it live.</p>
+      <div class="actions">
+        <button id="apply" type="submit" disabled>Apply settings</button>
+        <button id="start" type="button" disabled>Start motion</button>
+        <button id="stop" type="button" disabled>Stop</button>
+      </div>
+      <p id="message" role="status">Connect the board to send settings.</p>
+    </footer>
+  </form>
+</main>
+</body>
+</html>

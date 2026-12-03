@@ -1,0 +1,170 @@
+"""Generate the nominal beam FRF and optionally overlay phase-stepped data."""
+import argparse
+from pathlib import Path
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+from scipy.integrate import simpson
+from scipy.optimize import brentq, least_squares
+
+ROOT = Path(__file__).resolve().parent
+L, B, H, R, D = .150, .001, .010, .005, .006
+RHO, E, BOLT = 1240., 3e9, .00523
+MASS_PER_LENGTH = RHO * B * H
+I = H * B**3 / 12
+a = B / 2
+overlap = a * np.sqrt(R**2 - a**2) + R**2 * np.arcsin(a / R)
+M = BOLT + RHO * H * (np.pi * (R**2 - (D / 2)**2) - overlap)
+MU = M / (MASS_PER_LENGTH * L)
+DAMPING = .01
+
+
+def characteristic(z):
+    return 1 / np.cosh(z) + np.cos(z) + MU*z * (
+        np.tanh(z) * np.cos(z) - np.sin(z)
+    )
+
+
+def shape(z, xi):
+    # Rearrange the hyperbolic terms to avoid subtracting large exponentials.
+    s, c = np.sin(z), np.cos(z)
+    e = np.exp(-z)
+    denom = 1 - e**2 + 2*e*s
+    ratio = (1 + e**2 + 2*e*c) / denom
+    return ((s-c-e) * np.exp(z*(xi-1)) / denom
+            + (1+ratio) * np.exp(-z*xi)/2
+            - np.cos(z*xi) + ratio*np.sin(z*xi))
+
+
+def modal_model():
+    scan = np.arange(.01, 30, .02)
+    roots = np.array([
+        brentq(characteristic, lo, hi)
+        for lo, hi in zip(scan[:-1], scan[1:])
+        if characteristic(lo)*characteristic(hi) < 0
+    ])[:8]
+    xi = np.linspace(0, 1, 2001)
+    phi = np.array([shape(z, xi)/shape(z, 1.) for z in roots])
+    gamma = L * (simpson(phi*xi, x=xi, axis=1) + MU) / (
+        simpson(phi**2, x=xi, axis=1) + MU
+    )
+    hz = roots**2/(2*np.pi*L**2) * np.sqrt(E*I/MASS_PER_LENGTH)
+    sensors = np.array([[shape(z, x)/shape(z, 1.) for z in roots]
+                        for x in (1., .75)])
+    return hz, gamma, sensors
+
+
+def response(f, hz, gamma, sensors, damping):
+    f = np.atleast_1d(f)[:, None]
+    modal = gamma*f**2 / (hz**2-f**2+2j*damping*hz*f)
+    return modal @ sensors.T
+
+
+def measured_response(path):
+    """CSV columns: hz,phase_deg,hub_deg,right_tip_mm,left_tip_mm,right_075_mm,left_075_mm."""
+    data = np.atleast_1d(np.genfromtxt(path, delimiter=",", names=True))
+    values = []
+    for hz in np.unique(data["hz"]):
+        rows = data[data["hz"] == hz]
+        phase = np.deg2rad(rows["phase_deg"])
+        fit = np.column_stack((np.ones(len(rows)), np.cos(phase), np.sin(phase)))
+        if len(rows) < 4 or np.linalg.matrix_rank(fit) < 3:
+            raise ValueError(f"{hz:g} Hz needs at least four well-spaced phases")
+        theta = np.deg2rad(rows["hub_deg"])
+        tip = (rows["right_tip_mm"]-rows["left_tip_mm"])*.5e-3 - L*theta
+        inside = (rows["right_075_mm"]-rows["left_075_mm"])*.5e-3 - .75*L*theta
+        _, cosine, sine = np.linalg.lstsq(
+            fit, np.column_stack((theta, tip, inside)), rcond=None
+        )[0]
+        phasor = cosine - 1j*sine
+        if abs(phasor[0]) < 1e-10:
+            raise ValueError(f"Hub motion is unresolved at {hz:g} Hz")
+        values.append(phasor[1:]/phasor[0])
+    return np.unique(data["hz"]), np.array(values)
+
+
+def fit_resonance(freq, values, lo, hi):
+    """Fit shared frequency and damping, with independent complex station gains."""
+    mask = (freq >= lo) & (freq <= hi)
+    freq, values = freq[mask], values[mask]
+    if len(freq) < 7:
+        raise ValueError("A fit band needs at least seven measured frequencies")
+    scale = np.max(abs(values), axis=0)
+    if np.any(scale == 0):
+        raise ValueError("A fit band needs nonzero response at both stations")
+    target = values / scale
+
+    def residual(params):
+        fn, damping = params
+        pole = freq**2 / (fn**2-freq**2+2j*damping*fn*freq)
+        design = np.column_stack((np.ones(len(freq)), pole))
+        predicted = design @ np.linalg.lstsq(design, target, rcond=None)[0]
+        error = (predicted-target).ravel()
+        return np.r_[error.real, error.imag]
+
+    guess = freq[np.argmax(np.linalg.norm(target, axis=1))]
+    result = least_squares(residual, (guess, .01),
+                           bounds=((lo, 1e-5), (hi, .3)))
+    return result.x, np.sqrt(np.mean(result.fun**2))
+
+
+def plot_response(hz, gamma, sensors, measured):
+    f = np.unique(np.r_[np.geomspace(1, 200, 2300), hz[:3]])
+    fig, axes = plt.subplots(2, 1, sharex=True, figsize=(7.1, 2.45),
+                             layout="constrained")
+    for ax in axes:
+        ax.set_xscale("log")
+        ax.set_xlim(1, 200)
+        ax.grid(True, which="both", alpha=.2)
+        for peak in hz[:3]:
+            ax.axvline(peak, color=".7", linestyle=":", linewidth=.8)
+    for k, (label, color) in enumerate((("Tip", "#215e94"), ("0.75L", "#a24028"))):
+        nominal = response(f, hz, gamma, sensors, DAMPING)[:, k]
+        axes[0].loglog(f, abs(nominal)*1e3, color=color, label=label)
+        axes[1].plot(f, np.angle(nominal, deg=True), color=color)
+        if measured:
+            freq, values = measured
+            axes[0].scatter(freq, abs(values[:, k])*1e3, marker="o", s=10,
+                            facecolors="none", edgecolors=color)
+            axes[1].scatter(freq, np.angle(values[:, k], deg=True), marker="o",
+                            s=10, facecolors="none", edgecolors=color)
+    axes[0].legend(loc="best", fontsize=8)
+    axes[0].set_ylabel("Gain (mm/rad)")
+    axes[1].set(ylabel="Phase (deg)", xlabel="Drive frequency (Hz)",
+                ylim=(-185, 185), yticks=[-180, 0, 180])
+    name = "frequency-response-measured.pdf" if measured else "frequency-response.pdf"
+    destination = ROOT / "figures" / name
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(destination)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--measurements", type=Path)
+    parser.add_argument("--fit-band", nargs=2, type=float, action="append",
+                        metavar=("LOW", "HIGH"), default=[])
+    args = parser.parse_args()
+    hz, gamma, sensors = modal_model()
+    measured = measured_response(args.measurements) if args.measurements else None
+    if args.fit_band and measured is None:
+        parser.error("--fit-band requires --measurements")
+    for lo, hi in args.fit_band:
+        (fn, damping), error = fit_resonance(*measured, lo, hi)
+        print(f"{lo:g}-{hi:g} Hz: fn={fn:.4f} Hz, damping={100*damping:.3f}%, "
+              f"scaled complex residual RMS={error:.4g}")
+    plot_response(hz, gamma, sensors, measured)
+    print("f (Hz), participation (mm), tip gain and 0.75L gain (mm/rad) at f")
+    for fn, gn, gains in zip(hz[:3], gamma[:3],
+                              abs(response(hz[:3], hz, gamma, sensors, DAMPING))):
+        print(f"{fn:.4f}, {gn*1e3:.4f}, {gains[0]*1e3:.2f}, {gains[1]*1e3:.2f}")
+    f = np.geomspace(1, 200, 1200)
+    full = response(f, hz, gamma, sensors, DAMPING)
+    partial = response(f, hz[:6], gamma[:6], sensors[:, :6], DAMPING)
+    print("Max six-to-eight mode gain change (mm/rad):",
+          np.max(abs(full-partial), axis=0)*1e3)
+
+
+if __name__ == "__main__":
+    main()

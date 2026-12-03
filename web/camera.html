@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vibration camera preview</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="camera.js?v=light"></script>
+</head>
+<body>
+<main class="camera-preview">
+  <header>
+    <h1>Camera preview</h1>
+    <select id="camera-device" aria-label="Video input" disabled>
+      <option>Video input</option>
+    </select>
+  </header>
+  <div class="camera-filter">
+    <label class="toggle"><input type="checkbox" id="raw-stream"> Raw stream</label>
+    <label for="black-level">Black level <output id="black-level-value" for="black-level">12</output></label>
+    <input type="range" id="black-level" min="0" max="255" value="12">
+    <button type="button" id="clear-stack">Clear stack</button>
+    <button type="button" id="preview-light" aria-pressed="false" disabled title="Connect the Pico in the control panel">Light on</button>
+  </div>
+  <div class="camera-frame">
+    <canvas width="1280" height="720" aria-label="Stacked capture card video"></canvas>
+    <video muted autoplay playsinline aria-label="Raw capture card video" aria-hidden="true"></video>
+  </div>
+  <p id="preview-status" role="status">Looking for a video input.</p>
+</main>
+</body>
+</html>

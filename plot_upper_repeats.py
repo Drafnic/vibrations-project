@@ -53,7 +53,7 @@ def plot(broad, fine, destination):
         axes = layout[:, col]
         for ax, values, label in zip(
             axes, (rows["shaft_deg"], rows["interior_gain"], phase),
-            ("Shaft peak (deg)", "Interior gain (mm/rad)", "Interior phase (deg)")
+            ("Shaft peak (deg)", "Gain (mm/rad)", "Phase (deg)")
         ):
             for mask, text, marker, color in (
                 (usable & (visits <= turn), "Ascending", "o", "#2468a0"),

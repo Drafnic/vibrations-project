@@ -25,7 +25,7 @@ def command(port, line):
 
 def orange_mask(frame):
     hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
-    return cv2.inRange(hsv, (0, 110, 95), (27, 255, 255))
+    return cv2.inRange(hsv, (0, 65, 95), (38, 255, 255))
 
 
 def capture(camera, port, duration, label, preview, require_image=True, retry=0.):

@@ -65,13 +65,14 @@ def response(f, hz, gamma, sensors, damping):
 def measured_response(path):
     """CSV columns: hz,phase_deg,hub_deg,right_tip_mm,left_tip_mm,right_075_mm,left_075_mm."""
     data = np.atleast_1d(np.genfromtxt(path, delimiter=",", names=True))
-    values = []
+    frequencies, values = [], []
     for hz in np.unique(data["hz"]):
         rows = data[data["hz"] == hz]
         phase = np.deg2rad(rows["phase_deg"])
         fit = np.column_stack((np.ones(len(rows)), np.cos(phase), np.sin(phase)))
-        if len(rows) < 4 or np.linalg.matrix_rank(fit) < 3:
-            raise ValueError(f"{hz:g} Hz needs at least four well-spaced phases")
+        if len(rows) < 4 or np.linalg.cond(fit) > 4:
+            print(f"Skipping {hz:g} Hz: fewer than four well-spaced phases")
+            continue
         theta = np.deg2rad(rows["hub_deg"])
         tip = (rows["right_tip_mm"]-rows["left_tip_mm"])*.5e-3 - L*theta
         inside = (rows["right_075_mm"]-rows["left_075_mm"])*.5e-3 - .75*L*theta
@@ -80,9 +81,11 @@ def measured_response(path):
         )[0]
         phasor = cosine - 1j*sine
         if abs(phasor[0]) < 1e-10:
-            raise ValueError(f"Hub motion is unresolved at {hz:g} Hz")
+            print(f"Skipping {hz:g} Hz: hub motion is unresolved")
+            continue
+        frequencies.append(hz)
         values.append(phasor[1:]/phasor[0])
-    return np.unique(data["hz"]), np.array(values)
+    return np.array(frequencies), np.asarray(values).reshape(-1, 2)
 
 
 def fit_resonance(freq, values, lo, hi):
@@ -142,13 +145,18 @@ def plot_response(hz, gamma, sensors, measured, output=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--measurements", type=Path)
+    parser.add_argument("--measurements", type=Path, action="append", default=[])
     parser.add_argument("--fit-band", nargs=2, type=float, action="append",
                         metavar=("LOW", "HIGH"), default=[])
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     hz, gamma, sensors = modal_model()
-    measured = measured_response(args.measurements) if args.measurements else None
+    measured = None
+    if args.measurements:
+        runs = [measured_response(path) for path in args.measurements]
+        measured = tuple(np.concatenate(parts) for parts in zip(*runs))
+        if len(measured[0]) == 0:
+            parser.error("No measurements have enough valid phases")
     if args.fit_band and measured is None:
         parser.error("--fit-band requires --measurements")
     for lo, hi in args.fit_band:

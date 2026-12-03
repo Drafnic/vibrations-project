@@ -28,12 +28,13 @@ def orange_mask(frame):
     return cv2.inRange(hsv, (0, 110, 95), (27, 255, 255))
 
 
-def capture(camera, port, duration, label, preview, require_image=True):
+def capture(camera, port, duration, label, preview, require_image=True, retry=0.):
     deadline = time.monotonic() + duration
+    retry_deadline = deadline + retry
     next_ping = 0
     best = None
     best_score = -1
-    while time.monotonic() < deadline:
+    while time.monotonic() < deadline or (best is None and time.monotonic() < retry_deadline):
         now = time.monotonic()
         if now >= next_ping:
             command(port, "PING")
@@ -42,11 +43,15 @@ def capture(camera, port, duration, label, preview, require_image=True):
         if not ok:
             raise RuntimeError("Capture card stopped returning frames")
         sample = frame[::3, ::3]
-        score = int(cv2.countNonZero(orange_mask(sample))) * 5
+        orange_pixels = cv2.countNonZero(orange_mask(sample))
+        score = orange_pixels * 5
         score += int(np.count_nonzero(sample.max(axis=2) > 55))
         color_bars = (np.median(frame[::16, ::16].astype(float).std(axis=0)) < 2
                       and np.mean(sample.max(axis=2) > 180) > .4)
-        if not color_bars and score > best_score:
+        mid = mask.shape[1] // 2
+        lit_tips = min(cv2.countNonZero(mask[:, :mid]),
+                       cv2.countNonZero(mask[:, mid:])) >= 12
+        if not color_bars and lit_tips and score > best_score:
             best, best_score = frame, score
         if preview:
             display = cv2.resize(frame if best is None else best, (1100, 620))
@@ -101,9 +106,13 @@ def run(args):
                                 capture(camera, port, max(1.6, 8/frequency, args.settle),
                                         label + " | settling", args.preview, require_image=False)
                             capture(camera, port, max(.13, 1.1/frequency),
-                                    label, args.preview)
+                                    label, args.preview, require_image=False)
                             frame, score = capture(camera, port, max(.7, 8/frequency),
-                                                   label, args.preview)
+                                                   label, args.preview,
+                                                   require_image=False, retry=4.)
+                            if frame is None:
+                                print(f"No illuminated frame at {frequency:g} Hz, {phase:g} deg", flush=True)
+                                continue
                             name = f"f{index:03d}_p{step:02d}.png"
                             save(args.output / name, frame)
                             mid = (state["phase"] + .18 * state["width"] * state["frequency"]) % 360

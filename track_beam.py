@@ -89,6 +89,40 @@ def stations(frame, reference_tips, half_length):
             np.array(interior)*mm_per_pixel)
 
 
+def write_diagnostics(run, rows, half_length):
+    groups = {}
+    for row in rows:
+        groups.setdefault(float(row[0]), []).append(row[1:])
+    headers = ["hz", "phase_count", "hub_amplitude_deg", "hub_fit_rms_deg",
+               "tip_amplitude_mm", "interior_amplitude_mm", "tip_fit_rms_mm",
+               "interior_fit_rms_mm", "tip_gain_mm_per_rad", "tip_phase_deg",
+               "interior_gain_mm_per_rad", "interior_phase_deg"]
+    with (run / "diagnostics.csv").open("w", newline="") as target:
+        writer = csv.writer(target)
+        writer.writerow(headers)
+        for f, group in sorted(groups.items()):
+            phase, angle, right, left, inside_right, inside_left = np.array(group, float).T
+            if len(phase) < 4:
+                continue
+            psi = np.deg2rad(phase)
+            design = np.column_stack((np.ones(len(phase)), np.cos(psi), np.sin(psi)))
+            if np.linalg.cond(design) > 4:
+                continue
+            samples = np.column_stack((angle, (right-left)/2, (inside_right-inside_left)/2))
+            coeffs = np.linalg.lstsq(design, samples, rcond=None)[0]
+            zero, cosine, sine = coeffs
+            values = cosine-1j*sine
+            amplitudes = abs(values)
+            rms = np.sqrt(np.mean((design@coeffs-samples)**2, axis=0))
+            if amplitudes[0] <= 1e-6:
+                continue
+            gain = values[1:]/(values[0]*np.pi/180) - 1000*half_length*np.array([1, .75])
+            writer.writerow([f, len(phase), amplitudes[0], rms[0],
+                             *amplitudes[1:], *rms[1:],
+                             abs(gain[0]), np.angle(gain[0], deg=True),
+                             abs(gain[1]), np.angle(gain[1], deg=True)])
+
+
 def track(run, half_length):
     reference = read(run / "reference.png")
     reference_tips = bolt_centers(reference)
@@ -112,6 +146,7 @@ def track(run, half_length):
         writer.writerow(["hz", "phase_deg", "hub_deg", "right_tip_mm", "left_tip_mm",
                          "right_075_mm", "left_075_mm"])
         writer.writerows(accepted)
+    write_diagnostics(run, accepted, half_length)
     print(f"Tracked {len(accepted)} of {len(frames)} frames in {run}")
 
 

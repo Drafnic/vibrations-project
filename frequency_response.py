@@ -110,7 +110,7 @@ def fit_resonance(freq, values, lo, hi):
     return result.x, np.sqrt(np.mean(result.fun**2))
 
 
-def plot_response(hz, gamma, sensors, measured):
+def plot_response(hz, gamma, sensors, measured, output=None):
     f = np.unique(np.r_[np.geomspace(1, 200, 2300), hz[:3]])
     fig, axes = plt.subplots(2, 1, sharex=True, figsize=(7.1, 2.45),
                              layout="constrained")
@@ -135,7 +135,7 @@ def plot_response(hz, gamma, sensors, measured):
     axes[1].set(ylabel="Phase (deg)", xlabel="Drive frequency (Hz)",
                 ylim=(-185, 185), yticks=[-180, 0, 180])
     name = "frequency-response-measured.pdf" if measured else "frequency-response.pdf"
-    destination = ROOT / "figures" / name
+    destination = output or ROOT / "figures" / name
     destination.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(destination)
 
@@ -145,6 +145,7 @@ def main():
     parser.add_argument("--measurements", type=Path)
     parser.add_argument("--fit-band", nargs=2, type=float, action="append",
                         metavar=("LOW", "HIGH"), default=[])
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     hz, gamma, sensors = modal_model()
     measured = measured_response(args.measurements) if args.measurements else None
@@ -154,7 +155,7 @@ def main():
         (fn, damping), error = fit_resonance(*measured, lo, hi)
         print(f"{lo:g}-{hi:g} Hz: fn={fn:.4f} Hz, damping={100*damping:.3f}%, "
               f"scaled complex residual RMS={error:.4g}")
-    plot_response(hz, gamma, sensors, measured)
+    plot_response(hz, gamma, sensors, measured, args.output)
     print("f (Hz), participation (mm), tip gain and 0.75L gain (mm/rad) at f")
     for fn, gn, gains in zip(hz[:3], gamma[:3],
                               abs(response(hz[:3], hz, gamma, sensors, DAMPING))):

@@ -66,7 +66,7 @@ class RingMarker:
         center = np.average(np.column_stack((xx+x0, yy+y0)), axis=0, weights=weights)
         return center, len(weights)
 
-    def angle(self, frame):
+    def locate(self, frame):
         for relaxed in (False, True):
             try:
                 center, area = self._blue_centroid(frame, self.reference, relaxed)
@@ -76,5 +76,9 @@ class RingMarker:
                 break
         else:
             raise ValueError("Blue shaft marker is unresolved or partially exposed")
+        return center, area
+
+    def angle(self, frame):
+        center, _ = self.locate(frame)
         a, b = self.reference_vector, center-self.center
         return np.arctan2(a[0]*b[1]-a[1]*b[0], a @ b)

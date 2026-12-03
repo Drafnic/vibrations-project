@@ -148,3 +148,9 @@ nearest accepted frame for a uniformly advancing frequency label.
 It also displays the source frame's recorded frequency and flash
 setting. The video comes from the continuous sweep, while the
 stepped captures remain the input to the quantitative FRF analysis.
+
+The [continuous sweep MP4](media/stroboscope-sweep.mp4) is included
+in the repository. To regenerate the paper's image-processing
+illustrations from the corresponding tracked frame, run:
+
+    python illustrate_tracking.py data/final-mid f001_p00.png figures --shaft-center 1157 761

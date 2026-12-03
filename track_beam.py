@@ -7,6 +7,7 @@ import cv2
 import numpy as np
 
 from collect_strobe import orange_mask
+from ring_marker import RingMarker
 
 
 def read(path):
@@ -56,36 +57,42 @@ def centerline(filtered, xs, expect, search):
     return np.array(ys)
 
 
-def stations(frame, reference_tips, half_length):
+def stations(frame, reference_tips, half_length, marker=None):
     tips = bolt_centers(frame)
     cx = np.mean(reference_tips[:, 0])
     cy = np.mean(reference_tips[:, 1])
     half_span = .5*np.diff(reference_tips[:, 0])[0]
     filtered = ridge(frame)
-    # Extrapolate the tangent at the hub. Model the leading flexural
-    # curvature independently on each side and omit the center fastener.
-    distance = np.arange(.040*half_span, .126*half_span, 2)
-    x = np.round(cx + np.r_[-distance, distance]).astype(int)
-    r = (x-cx)/half_span
-    near_hub = centerline(filtered, x, np.full(len(x), cy), 34)
-    ok = np.isfinite(near_hub)
-    if np.count_nonzero(ok & (r < 0)) < 12 or np.count_nonzero(ok & (r > 0)) < 12:
-        raise ValueError("Hub tangent is unresolved")
-    fit = np.column_stack((np.ones_like(r), r, r**2*(r < 0), r**2*(r > 0)))
-    coeff = np.linalg.lstsq(fit[ok], near_hub[ok], rcond=None)[0]
-    residual = near_hub[ok]-fit[ok]@coeff
-    if np.sqrt(np.mean(residual**2)) > 1.7:
-        raise ValueError("Hub tangent fit has excessive residual")
+    if marker is not None:
+        angle = marker.angle(frame)
+        hub_y = marker.center[1]
+    else:
+        # Extrapolate the tangent at the hub. Model the leading flexural
+        # curvature independently on each side and omit the center fastener.
+        distance = np.arange(.040*half_span, .126*half_span, 2)
+        x = np.round(cx + np.r_[-distance, distance]).astype(int)
+        r = (x-cx)/half_span
+        near_hub = centerline(filtered, x, np.full(len(x), cy), 34)
+        ok = np.isfinite(near_hub)
+        if np.count_nonzero(ok & (r < 0)) < 12 or np.count_nonzero(ok & (r > 0)) < 12:
+            raise ValueError("Hub tangent is unresolved")
+        fit = np.column_stack((np.ones_like(r), r, r**2*(r < 0), r**2*(r > 0)))
+        coeff = np.linalg.lstsq(fit[ok], near_hub[ok], rcond=None)[0]
+        residual = near_hub[ok]-fit[ok]@coeff
+        if np.sqrt(np.mean(residual**2)) > 1.7:
+            raise ValueError("Hub tangent fit has excessive residual")
+        angle = np.arctan(coeff[1]/half_span)
+        hub_y = coeff[0]
     interior = []
     for side in (-1, 1):
         cols = np.arange(round(cx+side*.75*half_span)-7,
                          round(cx+side*.75*half_span)+8)
-        ys = centerline(filtered, cols, np.full(len(cols), coeff[0]), .16*half_span)
+        ys = centerline(filtered, cols, np.full(len(cols), hub_y), .16*half_span)
         if np.count_nonzero(np.isfinite(ys)) < 8 or np.nanstd(ys) > 2.5:
             raise ValueError("Interior centerline is unresolved")
         interior.append(float(np.nanmedian(ys)))
     mm_per_pixel = half_length * 1000 / half_span
-    return (np.arctan(coeff[1]/half_span), tips[:, 1]*mm_per_pixel,
+    return (angle, tips[:, 1]*mm_per_pixel,
             np.array(interior)*mm_per_pixel)
 
 
@@ -123,17 +130,52 @@ def write_diagnostics(run, rows, half_length):
                              abs(gain[1]), np.angle(gain[1], deg=True)])
 
 
-def track(run, half_length):
+def write_shaft_diagnostics(run, marker, frames):
+    groups = {}
+    with (run / "shaft-angles.csv").open("w", newline="") as csvfile:
+        writer = csv.writer(csvfile)
+        writer.writerow(["hz", "command_deg", "phase_deg", "shaft_deg", "frame"])
+        for frame in frames:
+            try:
+                angle = np.rad2deg(marker.angle(read(run / frame["frame"])))
+            except ValueError:
+                continue
+            f, command, phase = [float(frame[k]) for k in ("hz", "command_deg", "phase_deg")]
+            writer.writerow([f, command, phase, angle, frame["frame"]])
+            groups.setdefault((f, command), []).append((phase, angle))
+    with (run / "shaft-response.csv").open("w", newline="") as csvfile:
+        writer = csv.writer(csvfile)
+        writer.writerow(["hz", "command_deg", "phase_count", "shaft_amplitude_deg",
+                         "shaft_to_command_ratio", "phase_vs_command_deg", "fit_rms_deg"])
+        for (f, command), group in sorted(groups.items()):
+            phase, angle = np.array(group).T
+            psi = np.deg2rad(phase)
+            fit = np.column_stack((np.ones(len(psi)), np.cos(psi), np.sin(psi)))
+            if len(psi) < 4 or np.linalg.cond(fit) > 4:
+                continue
+            offset, cosine, sine = np.linalg.lstsq(fit, angle, rcond=None)[0]
+            z = cosine-1j*sine
+            residual = np.std(fit @ [offset, cosine, sine] - angle)
+            writer.writerow([f, command, len(psi), abs(z), abs(z)/command,
+                             np.angle(1j*z, deg=True), residual])
+
+
+def track(run, half_length, angle_source="tangent"):
     reference = read(run / "reference.png")
     reference_tips = bolt_centers(reference)
-    angle0, tips0, inside0 = stations(reference, reference_tips, half_length)
+    marker = RingMarker(reference, reference_tips) if angle_source == "ring" else None
+    if marker is not None:
+        print(f"Blue marker radius: {np.linalg.norm(marker.reference_vector):.1f} pixels")
+    angle0, tips0, inside0 = stations(reference, reference_tips, half_length, marker)
     with (run / "frames.csv").open(newline="") as source:
         frames = list(csv.DictReader(source))
+    if marker is not None:
+        write_shaft_diagnostics(run, marker, frames)
     accepted = []
     for frame in frames:
         path = run / frame["frame"]
         try:
-            angle, tips, inside = stations(read(path), reference_tips, half_length)
+            angle, tips, inside = stations(read(path), reference_tips, half_length, marker)
         except ValueError as error:
             print(f"{path.name}: {error}")
             continue
@@ -154,5 +196,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path)
     parser.add_argument("--half-length", type=float, default=.15)
+    parser.add_argument("--angle-source", choices=("tangent", "ring"), default="tangent")
     args = parser.parse_args()
-    track(args.run, args.half_length)
+    track(args.run, args.half_length, args.angle_source)

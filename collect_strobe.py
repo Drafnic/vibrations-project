@@ -28,12 +28,13 @@ def orange_mask(frame):
     return cv2.inRange(hsv, (0, 65, 95), (38, 255, 255))
 
 
-def capture(camera, port, duration, label, preview, require_image=True, retry=0.):
+def capture(camera, port, duration, label, preview, require_image=True, retry=0., blue_marker=False):
     deadline = time.monotonic() + duration
     retry_deadline = deadline + retry
     next_ping = 0
     best = None
     best_score = -1
+    best_rank = (-1, -1)
     while time.monotonic() < deadline or (best is None and time.monotonic() < retry_deadline):
         now = time.monotonic()
         if now >= next_ping:
@@ -52,7 +53,17 @@ def capture(camera, port, duration, label, preview, require_image=True, retry=0.
         mid = mask.shape[1] // 2
         lit_tips = min(cv2.countNonZero(mask[:, :mid]),
                        cv2.countNonZero(mask[:, mid:])) >= 12
-        if not color_bars and lit_tips and score > best_score:
+        marker_pixels = 0
+        if blue_marker:
+            h, w = sample.shape[:2]
+            patch = sample[h//4:4*h//5, w//4:3*w//4]
+            blue, green, red = cv2.split(patch.astype(np.int16))
+            marker_pixels = int(np.count_nonzero(
+                (blue > 40) & (blue-red > 25) & (green-red > 12) & (blue >= green)
+            ))
+        rank = (marker_pixels, score)
+        if not color_bars and lit_tips and (not blue_marker or marker_pixels >= 9) and rank > best_rank:
+            best_rank = rank
             best, best_score = frame, score
         if preview:
             display = cv2.resize(frame if best is None else best, (1100, 620))
@@ -76,8 +87,9 @@ def run(args):
     camera = cv2.VideoCapture(args.camera, cv2.CAP_DSHOW)
     if not camera.isOpened():
         raise RuntimeError("Could not open the capture card")
-    camera.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
-    camera.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
+    camera.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+    camera.set(cv2.CAP_PROP_FRAME_WIDTH, args.resolution[0])
+    camera.set(cv2.CAP_PROP_FRAME_HEIGHT, args.resolution[1])
     camera.set(cv2.CAP_PROP_FPS, 30)
     if args.preview:
         cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL)
@@ -88,8 +100,9 @@ def run(args):
             try:
                 command(port, "STOP")
                 command(port, "LIGHT 1")
-                frame, _ = capture(camera, port, 10, "Stationary reference | waiting for HDMI", args.preview)
+                frame, _ = capture(camera, port, 10, "Stationary reference | waiting for HDMI", args.preview, blue_marker=args.blue_marker)
                 save(args.output / "reference.png", frame)
+                print(f"Captured video: {frame.shape[1]} x {frame.shape[0]}", flush=True)
                 command(port, "LIGHT 0")
                 with (args.output / "frames.csv").open("w", newline="") as metadata:
                     writer = csv.writer(metadata)
@@ -110,7 +123,8 @@ def run(args):
                                     label, args.preview, require_image=False)
                             frame, score = capture(camera, port, max(.7, 3/frequency),
                                                    label, args.preview,
-                                                   require_image=False, retry=4.)
+                                                   require_image=False, retry=4.,
+                                                   blue_marker=args.blue_marker)
                             if frame is None:
                                 print(f"No illuminated frame at {frequency:g} Hz, {phase:g} deg", flush=True)
                                 continue
@@ -135,9 +149,13 @@ def main():
     parser.add_argument("--port", default="COM10")
     parser.add_argument("--camera", type=int, default=0)
     parser.add_argument("--amplitude", type=float, default=.9)
+    parser.add_argument("--resolution", type=int, nargs=2, default=(1920, 1080),
+                        metavar=("WIDTH", "HEIGHT"))
     parser.add_argument("--width", type=float, default=1.)
     parser.add_argument("--settle", type=float, default=0.)
     parser.add_argument("--phases", type=int, default=8)
+    parser.add_argument("--blue-marker", action="store_true",
+                        help="Prefer frames that illuminate the blue shaft marker")
     parser.add_argument("--preview", type=int, nargs=2, metavar=("X", "Y"))
     args = parser.parse_args()
     if not all(0.05 <= f <= 160 for f in args.frequencies):

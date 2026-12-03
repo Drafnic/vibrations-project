@@ -104,3 +104,16 @@ model after removing the same linear rotation term from both:
 The script writes a frequency-by-frequency shape summary and a
 comparison plot and CSV for the strongest selected projection.
 The capture CLI accepts an explicit drive up to 1.125 degrees.
+
+For the marked shaft ring, request the capture card's 1440p stream and
+prefer images that illuminate the blue stripe as well as the orange
+tip markers:
+
+    python collect_strobe.py data/marker-run 127.73 131.47 135.13 --resolution 2560 1440 --blue-marker
+    python track_beam.py data/marker-run --angle-source ring
+    python plot_shaft_response.py figures/shaft-response.pdf data/marker-run
+
+The tracker records individual optical angles in shaft-angles.csv
+and the fitted shaft amplitude, phase, and residual in
+shaft-response.csv. Its phase convention uses clockwise angle in the
+camera image and a positive sine as the command reference.
